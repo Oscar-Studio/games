@@ -14,6 +14,6 @@
     15
   ],
   "rules": "15x15 freestyle, five or more",
-  "search": "PUCT parent-mean FPU, c=1.5",
-  "default_simulations": 128
+  "search": "PUCT parent-mean FPU, c=1.5, tree tactics and bounded continuous-four defense",
+  "default_simulations": 256
 }

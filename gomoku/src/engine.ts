@@ -67,6 +67,114 @@ export function searchActions(
   for (let a = 0; a < 225; a++) if (!board[a]) actions.push(a);
   return { actions, kind: "ordinary" };
 }
+
+function openFourWindows(board: Int8Array, side: number) {
+  const windows: [number, number, number][] = [];
+  for (let start = 0; start < CELLS; start++) {
+    if (board[start]) continue;
+    const r = Math.floor(start / SIZE), c = start % SIZE;
+    for (const [dr, dc] of directions) {
+      const er = r + 5 * dr, ec = c + 5 * dc;
+      if (er < 0 || er >= SIZE || ec < 0 || ec >= SIZE) continue;
+      const step = SIZE * dr + dc, end = start + 5 * step;
+      if (board[end]) continue;
+      let friendly = 0, gap = -1;
+      for (let i = 1; i < 5; i++) {
+        const a = start + i * step;
+        if (board[a] === side) friendly++;
+        else if (!board[a]) gap = a;
+      }
+      if (friendly === 3 && gap >= 0) windows.push([start, gap, end]);
+    }
+  }
+  return windows;
+}
+
+function counterWins(board: Int8Array, side: Side) {
+  const wins = new Int16Array(CELLS).fill(-1);
+  for (let start = 0; start < CELLS; start++) {
+    const r = Math.floor(start / SIZE), c = start % SIZE;
+    for (const [dr, dc] of directions) {
+      const er = r + 4 * dr, ec = c + 4 * dc;
+      if (er < 0 || er >= SIZE || ec < 0 || ec >= SIZE) continue;
+      const step = SIZE * dr + dc;
+      let friendly = 0, first = -1, second = -1;
+      for (let i = 0; i < 5; i++) {
+        const a = start + i * step;
+        if (board[a] === side) friendly++;
+        else if (!board[a]) {
+          first = second;
+          second = a;
+        }
+      }
+      if (friendly === 3 && first >= 0) {
+        wins[first] = wins[first] === -1 || wins[first] === second ? second : CELLS;
+        wins[second] = wins[second] === -1 || wins[second] === first ? first : CELLS;
+      }
+    }
+  }
+  return wins;
+}
+
+function openThreeTactics(board: Int8Array, side: Side, legal: number[]) {
+  const own = openFourWindows(board, side);
+  if (own.length) {
+    const actions = [...new Set(own.map(([, gap]) => gap))].sort((a, b) => a - b);
+    return { actions, kind: "open_four_win" };
+  }
+  const threats = openFourWindows(board, -side);
+  if (threats.length) {
+    const counter = counterWins(board, side);
+    const actions = legal.filter((a) =>
+      threats.every(([start, gap, end]) =>
+        a === start || a === gap || a === end || (counter[a] >= 0 && counter[a] !== gap),
+      ),
+    );
+    if (actions.length) return { actions, kind: "open_three_defense" };
+  }
+  return { actions: legal, kind: "ordinary" };
+}
+
+function winsByFours(board: Int8Array, attacker: Side, remaining: number): boolean {
+  if (winningActions(board, attacker).length) return true;
+  if (remaining === 0) return false;
+  const defender = -attacker as Side;
+  const mustBlock = winningActions(board, defender);
+  if (mustBlock.length > 1) return false;
+  const replies = counterWins(board, attacker);
+  const forcing = mustBlock.length ? mustBlock : replies.reduce<number[]>((moves, reply, move) => {
+    if (reply >= 0) moves.push(move);
+    return moves;
+  }, []);
+  for (const move of forcing) {
+    const reply = replies[move];
+    if (reply < 0) continue;
+    if (reply === CELLS) return true;
+    if (remaining === 1) continue;
+    board[move] = attacker;
+    board[reply] = defender;
+    const won = winsByFours(board, attacker, remaining - 1);
+    board[move] = board[reply] = 0;
+    if (won) return true;
+  }
+  return false;
+}
+
+function defendContinuousFours(board: Int8Array, player: Side, tactical: ReturnType<typeof searchActions>) {
+  const position = board.slice();
+  const attacker = -player as Side;
+  if (!winsByFours(position, attacker, 3)) return tactical;
+  const actions = tactical.actions.filter((move) => {
+    position[move] = player;
+    const survives = !winsByFours(position, attacker, 3);
+    position[move] = 0;
+    return survives;
+  });
+  if (actions.length && actions.length < tactical.actions.length)
+    return { actions, kind: "continuous_four_defense" };
+  return tactical;
+}
+
 export class Board {
   cells = new Int8Array(225);
   history: number[] = [];
@@ -139,8 +247,8 @@ class Node {
   visits: Int32Array;
   total: Float64Array;
   children = new Map<number, Node>();
-  constructor(board: Int8Array, side: Side, prediction: Prediction) {
-    this.actions = searchActions(board, side).actions;
+  constructor(actions: number[], prediction: Prediction) {
+    this.actions = actions;
     this.prior = Float64Array.from(this.actions, (a) =>
       Math.max(prediction.policy[a], 1e-8),
     );
@@ -193,28 +301,39 @@ export async function search(
     progress?: (completed: number) => void;
     yieldControl?: () => Promise<void>;
     cPuct?: number;
+    rootTactics?: boolean;
+    treeTactics?: boolean;
   } = {},
 ): Promise<SearchResult> {
   if (!Number.isInteger(simulations) || simulations < 1)
     throw Error("搜索次数无效");
-  const tactical = searchActions(board, player);
+  if (options.cancelled?.()) throw new Cancelled();
+  const treeTactics = options.treeTactics !== false;
+  let tactical = searchActions(board, player);
   if (!tactical.actions.length) throw Error("棋盘已满");
-  if (
-    tactical.kind === "immediate_win" ||
-    (tactical.kind === "forced_block" && tactical.actions.length === 1)
-  ) {
+  if (options.rootTactics !== false && tactical.kind === "ordinary")
+    tactical = openThreeTactics(board, player, tactical.actions);
+  if (options.rootTactics !== false && treeTactics &&
+      (tactical.kind === "ordinary" || tactical.kind === "open_three_defense") &&
+      tactical.actions.length > 1)
+    tactical = defendContinuousFours(board, player, tactical);
+  const defense = tactical.kind === "forced_block" ||
+    tactical.kind === "open_three_defense" || tactical.kind === "continuous_four_defense";
+  const provenWin = tactical.kind === "immediate_win" || tactical.kind === "open_four_win";
+  if (provenWin || (defense && tactical.actions.length === 1)) {
     const policy = new Float32Array(225);
     for (const a of tactical.actions) policy[a] = 1 / tactical.actions.length;
     return {
       action: tactical.actions[0],
       policy,
       visits: new Int32Array(225),
-      value: tactical.kind === "immediate_win" ? 1 : 0,
+      value: provenWin ? 1 : 0,
       source: tactical.kind,
       simulations: 0,
     };
   }
-  const root = new Node(board, player, await predict(board, player));
+  const rootPrediction = await predict(board, player);
+  const root = new Node(tactical.actions, rootPrediction);
   for (let iteration = 0; iteration < simulations; iteration++) {
     if (options.cancelled?.()) throw new Cancelled();
     let node = root,
@@ -241,18 +360,28 @@ export async function search(
         node = child;
         continue;
       }
-      const kind = searchActions(position, side).kind;
-      if (kind === "immediate_win") {
+      let leaf = searchActions(position, side);
+      if (treeTactics && leaf.kind === "ordinary")
+        leaf = openThreeTactics(position, side, leaf.actions);
+      if (leaf.kind === "immediate_win" || leaf.kind === "open_four_win") {
         leafValue = 1;
         break;
       }
-      if (kind === "multiple_threats") {
+      if (leaf.kind === "multiple_threats") {
         leafValue = -1;
         break;
       }
+      if (treeTactics && leaf.actions.length === 1 &&
+          (leaf.kind === "forced_block" || leaf.kind === "open_three_defense")) {
+        // Its sole edge has prior one. Search beyond the forced reply before asking the network.
+        const reply = new Node(leaf.actions, rootPrediction);
+        node.children.set(idx, reply);
+        node = reply;
+        continue;
+      }
       const prediction = await predict(position, side);
       leafValue = prediction.value;
-      node.children.set(idx, new Node(position, side, prediction));
+      node.children.set(idx, new Node(leaf.actions, prediction));
       break;
     }
     for (let i = path.length - 1; i >= 0; i--) {
@@ -288,7 +417,7 @@ export async function search(
     policy,
     visits,
     value: total / simulations,
-    source: "mcts",
+    source: defense ? tactical.kind : "mcts",
     simulations,
   };
 }

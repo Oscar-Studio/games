@@ -39,7 +39,7 @@ test("Python rule oracle: legal prefixes, forced moves and both colours", () => 
 test("Python search oracle: all visits, value sign, low-value FPU regression", async () => {
   for (const row of fixtures.search) {
     const b = Board.fromMoves(row.moves);
-    const r = await search(b.cells, b.player, mock, 128);
+    const r = await search(b.cells, b.player, mock, 128, { rootTactics: false, treeTactics: false });
     assert.deepEqual(Array.from(r.visits), row.visits);
     assert.equal(r.action, row.action);
     assert.equal(r.source, row.source);
@@ -141,3 +141,34 @@ for (const [manifestFile, officialFile] of [
     assert.equal(createHash('sha256').update(official).digest('hex'), hash);
   });
 }
+
+test("New search defends both reported positions at every thinking level", async () => {
+  const cases = [
+    { moves: [216, 113, 202, 112, 217, 114, 111, 128, 215, 116, 115],
+      allowed: [214, 218], source: "open_three_defense" },
+    { moves: [80, 82, 96, 64, 95, 65, 94, 93, 66, 108, 81, 51, 111, 126, 79, 63, 78, 77, 109],
+      allowed: [61, 62], source: "continuous_four_defense" },
+  ];
+  for (const { moves, allowed, source } of cases) {
+    const board = Board.fromMoves(moves);
+    for (const cap of [128, 256, 1024]) {
+      const result = await search(board.cells, board.player, mock, cap);
+      assert.equal(result.source, source);
+      assert.ok(allowed.includes(result.action));
+      assert.ok(result.simulations <= cap);
+      assert.deepEqual(board.cells, Board.fromMoves(moves).cells);
+    }
+  }
+});
+
+test("Tree search continues through a unique block before network evaluation", async () => {
+  const board = Board.fromMoves([210, 0, 211, 30, 212, 60]);
+  const result = await search(board.cells, board.player, async (cells, side) => {
+    assert.equal(side, 1);
+    const policy = new Float32Array(225);
+    policy[213] = 1;
+    return { policy, value: cells[214] === -1 ? 0.4 : 0 };
+  }, 1);
+  assert.equal(result.action, 213);
+  assert.equal(result.value, 0.4);
+});

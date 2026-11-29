@@ -19,7 +19,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   </div>
   <aside class="side-panel"><div class="panel-top"><h2>棋局</h2><span class="chapter">一枰清欢</span></div>
    <section class="status-area"><div class="eyebrow" id="status-caption">棋室准备中</div><h3 id="status" role="status" aria-live="polite">正在迎候棋手…</h3><p id="status-detail">初次入室需要下载棋手模型，稍候即可开局。</p><button id="download" class="primary full" hidden>下载 / 加载模型</button><div id="loading-track" class="progress-track"><div id="progress"></div></div><div id="loading-meta" class="progress-meta"><span id="progress-label">准备模型</span><span id="progress-number"></span></div></section>
-   <div class="settings"><label for="color">下一局执子</label><div class="select-wrap"><select id="color"><option value="black">黑棋 · 我先手</option><option value="white">白棋 · 棋手先行</option></select></div><label for="strength">思考档位</label><div class="select-wrap"><select id="strength"><option value="64">快棋 · 64 次搜索</option><option value="128" selected>标准 · 128 次搜索</option><option value="512">深思 · 512 次搜索</option></select></div><p class="setting-note">同一位棋手，更从容的思考。手机上深思可能需要较长时间。</p></div>
+   <div class="settings"><label for="color">下一局执子</label><div class="select-wrap"><select id="color"><option value="black">黑棋 · 我先手</option><option value="white">白棋 · 棋手先行</option></select></div><label for="strength">思考档位</label><div class="select-wrap"><select id="strength"><option value="128">快棋 · 最多 128 次搜索</option><option value="256" selected>标准 · 最多 256 次搜索</option><option value="1024">深思 · 最多 1024 次搜索</option></select></div><p class="setting-note">同一位棋手，更从容的思考。手机上深思可能需要较长时间。</p></div>
    <button id="new" class="primary full">${icon("new")} <span>重新开局</span></button><div class="secondary-actions"><button id="undo">${icon("undo")} 悔棋</button><button id="export">${icon("export")} 导出棋谱</button></div><button id="cancel" class="text-action" hidden>暂停思考</button><button id="resume" class="text-action" hidden>继续思考</button><button id="retry" class="text-action" hidden>重新加载棋手</button>
    <div id="error" role="alert"></div>
    <section class="record-section"><div class="record-title"><span>落子记录</span><span id="move-count">零手</span></div><div id="history" class="move-list"><span class="record-empty">棋盘尚静，落子即成篇。</span></div></section>
@@ -37,7 +37,7 @@ const storageKey = "yishi-game-v1",
   step = 41;
 let board = new Board(),
   human = 1,
-  simulations = 128,
+  simulations = 256,
   numbers = false,
   mode: "pvp" | "ai" | "watch" = "ai",
   cachePreview: "unknown" | "none" | "partial" | "complete" = "unknown",
@@ -70,11 +70,11 @@ try {
   if (
     old?.version === 1 &&
     [1, -1].includes(old.human) &&
-    [64, 128, 512].includes(old.simulations)
+    [64, 128, 256, 512, 1024].includes(old.simulations)
   ) {
     board = Board.fromMoves(old.moves);
     human = old.human;
-    simulations = old.simulations;
+    simulations = old.simulations === 64 ? 128 : old.simulations === 512 ? 1024 : old.simulations;
     numbers = !!old.numbers;
     if (["pvp", "ai", "watch"].includes(old.mode)) mode = old.mode;
   }
