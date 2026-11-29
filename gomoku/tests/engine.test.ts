@@ -151,7 +151,7 @@ test("New search defends both reported positions at every thinking level", async
   ];
   for (const { moves, allowed, source } of cases) {
     const board = Board.fromMoves(moves);
-    for (const cap of [128, 256, 1024]) {
+    for (const cap of [128, 256, 512, 1024]) {
       const result = await search(board.cells, board.player, mock, cap);
       assert.equal(result.source, source);
       assert.ok(allowed.includes(result.action));
