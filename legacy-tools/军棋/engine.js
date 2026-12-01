@@ -85,13 +85,49 @@ function arrange(board, s) {
     ] = p;
   }
 }
+export function randomFormation(seat) {
+  const board = cells.map(() => null);
+  arrange(board, seat);
+  return board.map((piece) => piece?.k ?? null);
+}
+
+export function remainingPieces(formation) {
+  const remaining = counts.slice();
+  for (const rank of formation) if (rank !== null) remaining[rank]--;
+  return remaining;
+}
+
+function submitFormation(board, seat, formation) {
+  must(
+    Array.isArray(formation) && formation.length === cells.length,
+    "阵型格式无效",
+  );
+  must(
+    formation.every(
+      (k, i) =>
+        k === null ||
+        (Number.isInteger(k) &&
+          k >= 0 &&
+          k < ranks.length &&
+          fits({ s: seat, k }, i)),
+    ),
+    "阵型中有棋子摆放在非法位置",
+  );
+  must(
+    remainingPieces(formation).every((count) => count === 0),
+    "请摆完全部 25 枚棋子",
+  );
+  for (const i of cells) {
+    const k = formation[i];
+    if (k !== null) board[i] = { s: seat, k, open: false };
+    else if (board[i]?.s === seat) board[i] = null;
+  }
+}
+
 export function create(mode = "dark", first = 0) {
   if (!["dark", "flip"].includes(mode)) throw Error("未知玩法");
   const board = cells.map(() => null);
-  if (mode === "dark") {
-    arrange(board, 0);
-    arrange(board, 1);
-  } else {
+  if (mode === "flip") {
     const bag = shuffle([...army(0, false), ...army(1, false)]);
     for (const i of cells) if (!camps.has(i)) board[i] = bag.pop();
   }
@@ -124,7 +160,13 @@ export function view(g, seat) {
   return {
     ...state,
     mines: g.mode === "flip" ? g.mines : null,
-    board: project(board, g.mode, g.colors[seat]),
+    board: project(
+      g.mode === "dark" && g.phase === "setup"
+        ? board.map((p) => (p?.s === seat ? p : null))
+        : board,
+      g.mode,
+      g.colors[seat],
+    ),
     seat,
   };
 }
@@ -221,6 +263,12 @@ export function apply(g, seat, a) {
   if (g.phase === "setup") {
     must(!g.ready[seat], "你已准备");
     if (type === "ready") {
+      if (g.mode === "dark")
+        submitFormation(
+          g.board,
+          seat,
+          a.formation ?? g.board.map((p) => (p?.s === seat ? p.k : null)),
+        );
       g.ready[seat] = true;
       if (g.ready.every(Boolean)) {
         g.phase = "play";

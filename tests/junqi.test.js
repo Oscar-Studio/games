@@ -6,15 +6,18 @@ function fixture(mode, entries) {
   const g = E.create(mode);
   g.board.fill(null);
   for (const [i, s, k, open] of entries) g.board[i] = piece(s, k, open);
-  E.apply(g, 0, { type: "ready" });
-  E.apply(g, 1, { type: "ready" });
+  g.phase = "play";
+  g.ready = [true, true];
+  g.frames.push(g.board.slice());
   g.colors = [0, 1];
   return g;
 }
 test("both armies have 25 legally placed pieces; projection masks enemy and unopened tiles", () => {
   for (let n = 0; n < 40; n++) {
     const g = E.create("dark");
+    assert.ok(g.board.every((piece) => piece === null));
     for (const s of [0, 1]) {
+      E.apply(g, s, { type: "shuffle" });
       const pieces = g.board.filter((p) => p?.s === s);
       assert.equal(pieces.length, 25);
       assert.ok(g.board.every((p, i) => !p || E.fits(p, i)));
@@ -103,8 +106,11 @@ test("last movable unit lost ends game, draw requests belong to the other seat",
 for (const mode of ["dark", "flip"])
   test(mode + " complete CPU game uses only seat projections", () => {
     const g = E.create(mode);
-    E.apply(g, 0, { type: "ready" });
-    E.apply(g, 1, { type: "ready" });
+    for (const seat of [0, 1])
+      E.apply(g, seat, {
+        type: "ready",
+        formation: mode === "dark" ? E.randomFormation(seat) : undefined,
+      });
     while (g.phase === "play") {
       const v = E.view(g, g.turn);
       assert.ok(!("frames" in v));
@@ -113,3 +119,23 @@ for (const mode of ["dark", "flip"])
     assert.ok(g.result);
     assert.equal(g.frames.length, g.logs.length + 1);
   });
+
+test("dark formation is validated atomically and private until both seats are ready", () => {
+  const g = E.create();
+  const formation = E.randomFormation(0);
+  const partial = formation.slice();
+  partial[partial.indexOf(0)] = null;
+  assert.throws(
+    () => E.apply(g, 0, { type: "ready", formation: partial }),
+    /25/,
+  );
+  assert.ok(g.board.every((piece) => piece === null));
+  E.apply(g, 0, { type: "ready", formation });
+  assert.ok(E.view(g, 1).board.every((piece) => piece === null));
+  E.apply(g, 1, { type: "ready", formation: E.randomFormation(1) });
+  assert.equal(g.phase, "play");
+  assert.equal(
+    E.view(g, 1).board.filter((piece) => piece?.k === null).length,
+    25,
+  );
+});

@@ -9,7 +9,7 @@
       content="在典藏木棋桌上对弈军棋，选择布阵暗棋或翻棋，挑战电脑或邀请好友。"
     />
     <title>军棋 · Oscar Studio 棋室</title>
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./style.css?v=formation" />
   </head>
   <body>
     <header>
@@ -28,6 +28,7 @@
           <span class="seal" id="lowerSeal">⚑</span><b id="lower"></b
           ><small id="lowerState"></small>
         </div>
+        <div id="tray" aria-label="待摆棋子" hidden></div>
       </section>
       <aside>
         <div class="heading">
@@ -53,7 +54,7 @@
       <div id="dialogContent"></div>
       <button id="close">关闭</button>
     </dialog>
-    <script type="module" src="./app.js"></script>
+    <script type="module" src="./app.js?v=formation"></script>
     <script defer src="https://api.oscarstudio.cn/user-button.js"></script>
   </body>
 </html>

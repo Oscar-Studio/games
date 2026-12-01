@@ -1,5 +1,8 @@
 import {
   create,
+  fits,
+  randomFormation,
+  remainingPieces,
   apply,
   view,
   replay,
@@ -12,7 +15,7 @@ import {
   bases,
   ranks,
   coord,
-} from "./engine.js";
+} from "./engine.js?v=formation";
 const $ = (id) => document.getElementById(id);
 const modeName = { dark: "布阵暗棋", flip: "翻棋" };
 const colors = ["红方", "蓝方"];
@@ -41,6 +44,112 @@ let busy = false,
   unreachable = false,
   lastBoard = "",
   tutorial = true;
+let formation = cells.map(() => null);
+let trayRank = null;
+const editing = () =>
+  kind !== "lobby" &&
+  mode === "dark" &&
+  v.phase === "setup" &&
+  !v.ready[v.seat];
+const draftKey = (data) =>
+  "formation:" + data.code + ":" + data.round + ":" + key;
+
+function restoreFormation(data) {
+  const serverBoard = data.game.board.map((piece) =>
+    piece?.s === data.game.seat ? piece.k : null,
+  );
+  try {
+    const draft = JSON.parse(read(draftKey(data)));
+    if (
+      Array.isArray(draft) &&
+      draft.length === cells.length &&
+      draft.every(
+        (k, i) =>
+          k === null ||
+          (Number.isInteger(k) &&
+            ranks[k] &&
+            fits({ s: data.game.seat, k }, i)),
+      ) &&
+      remainingPieces(draft).every((count) => count >= 0)
+    )
+      return draft;
+  } catch {}
+  return serverBoard;
+}
+
+function updateFormation(next) {
+  formation = next;
+  if (room) save(draftKey(room), JSON.stringify(next));
+  hint = "";
+  clearSelection();
+  render();
+}
+
+function canPlace(k, from, to) {
+  const seat = v.seat;
+  const current = formation[to];
+  return (
+    fits({ s: seat, k }, to) &&
+    (current === null || (from !== null && fits({ s: seat, k: current }, from)))
+  );
+}
+
+function place(k, from, to) {
+  if (!canPlace(k, from, to)) {
+    hint = "请选高亮位置。军旗放大本营，地雷限后两排，炸弹避开首排。";
+    render();
+    return;
+  }
+  const next = formation.slice();
+  if (from !== null) next[from] = next[to];
+  next[to] = k;
+  updateFormation(next);
+}
+
+function paintTray() {
+  const tray = $("tray");
+  tray.hidden = !editing();
+  if (tray.hidden) return;
+  const remaining = remainingPieces(formation);
+  const focus = document.activeElement?.dataset.rank;
+  const html =
+    '<div class="tray-heading"><b>待摆棋子</b><span>已摆 ' +
+    (25 - remaining.reduce((total, count) => total + count, 0)) +
+    " / 25</span></div>" +
+    '<div class="tray-grid">' +
+    ranks
+      .map(
+        (name, k) =>
+          '<button data-rank="' +
+          k +
+          '" aria-label="' +
+          name +
+          "，剩余 " +
+          remaining[k] +
+          ' 枚" aria-pressed="' +
+          (trayRank === k) +
+          '"' +
+          (remaining[k] ? "" : " disabled") +
+          '><span class="piece ' +
+          (v.seat ? "blue" : "red") +
+          '">' +
+          name +
+          "</span><small>×" +
+          remaining[k] +
+          "</small></button>",
+      )
+      .join("") +
+    "</div>";
+  if (html === tray.innerHTML) return;
+  tray.innerHTML = html;
+  if (focus !== undefined) {
+    const button = tray.querySelector('[data-rank="' + focus + '"]:enabled');
+    (button || $("board").querySelector('[tabindex="0"]'))?.focus({
+      preventScroll: true,
+    });
+  }
+}
+
 const btn = (action, label, cls = "", disabled = false) =>
   '<button data-do="' +
   action +
@@ -70,10 +179,7 @@ const pause = () =>
   kind === "room" && (unreachable || room.players.some((p) => p?.offline));
 const xy = (i, rotate) => {
   const n = rotate ? 59 - i : i;
-  return [
-    10 + (n % 5) * 20,
-    4 + Math.floor(n / 5) * 8.1 + (n >= 30 ? 1.5 : 0),
-  ];
+  return [10 + (n % 5) * 20, 4 + Math.floor(n / 5) * 8.1 + (n >= 30 ? 1.5 : 0)];
 };
 const svgLine = (x, y, u, w, attrs) =>
   '<line x1="' +
@@ -88,7 +194,9 @@ const svgLine = (x, y, u, w, attrs) =>
   attrs +
   "/>";
 function paintBoard() {
-  const board = reviewBoard || v.board,
+  const board = editing()
+      ? formation.map((k) => (k === null ? null : { s: v.seat, k }))
+      : reviewBoard || v.board,
     rotate = v.colors[v.seat] === 1;
   const moves =
     selected !== null && v.phase === "play" ? options(v, selected) : new Map();
@@ -100,6 +208,8 @@ function paintBoard() {
     route,
     last,
     v.phase,
+    editing(),
+    trayRank,
   ]);
   if (signature === lastBoard) return;
   lastBoard = signature;
@@ -185,6 +295,11 @@ function paintBoard() {
     html +=
       '<button class="cell ' +
       (i === selected ? "selected " : "") +
+      (editing() &&
+      (trayRank !== null || selected !== null) &&
+      canPlace(trayRank ?? formation[selected], selected, i)
+        ? " placement "
+        : "") +
       (moves.has(i) ? (p ? "legal attack " : "legal ") : "") +
       (last && (i === last.from || i === last.to) ? "last " : "") +
       (i === last?.to ? "recent" : "") +
@@ -220,6 +335,12 @@ function status(seat) {
 function instruction() {
   if (hint) return hint;
   if (kind === "lobby") return "选择玩法后挑战电脑，或开一张棋桌邀请好友。";
+  if (editing())
+    return trayRank !== null
+      ? "选一个高亮空位放置" + ranks[trayRank] + "。"
+      : selected !== null
+        ? "点高亮位置移动或交换棋子，点原位取消。"
+        : "拖棋子到空位，也可先点棋子再点空位。";
   if (pause())
     return unreachable
       ? "连接中断，正在恢复棋桌。"
@@ -229,7 +350,7 @@ function instruction() {
     return v.ready[v.seat]
       ? "已准备，等待对手。"
       : v.mode === "dark"
-        ? "点选两枚己子交换位置，或直接使用当前阵型。"
+        ? "拖动或点选棋子完成布阵。"
         : "双方准备后，由先手翻第一枚棋子确定阵营。";
   if (v.turn !== v.seat)
     return kind === "cpu" ? "电脑正在思考…" : "等待对方行动。";
@@ -296,13 +417,22 @@ function controls() {
     h +=
       '<div class="row">' +
       (v.mode === "dark"
-        ? btn("shuffle", "重新排阵", "", v.ready[v.seat])
+        ? btn("shuffle", "一键布阵", "", v.ready[v.seat]) +
+          btn(
+            "clearFormation",
+            "清空阵型",
+            "",
+            !editing() || formation.every((k) => k === null),
+          )
         : "") +
       btn(
         "ready",
         v.ready[v.seat] ? "已准备" : "准备就绪",
         "major",
-        v.ready[v.seat] || (room && !room.players[1]) || pause(),
+        v.ready[v.seat] ||
+          (room && !room.players[1]) ||
+          pause() ||
+          (editing() && remainingPieces(formation).some((count) => count > 0)),
       ) +
       "</div>";
   } else if (v.phase === "play") {
@@ -392,6 +522,7 @@ function controls() {
 }
 function render() {
   paintBoard();
+  paintTray();
   for (const [prefix, n] of [
     ["lower", v.seat],
     ["upper", 1 - v.seat],
@@ -428,18 +559,26 @@ $("rules").onclick = () =>
   );
 function clearSelection() {
   selected = null;
+  trayRank = null;
   route = [];
 }
 function setRoom(data) {
   if (room && room.code === data.code && room.version > data.version) return;
   if (!room || room.round !== data.round) {
+    formation = restoreFormation(data);
     reviewRequest++;
     review = null;
     reviewBoard = null;
     reveal = false;
     clearSelection();
   }
-  if (room && room.game.revision !== data.game.revision) {
+  if (
+    room &&
+    room.game.revision !== data.game.revision &&
+    (!editing() ||
+      data.game.phase !== "setup" ||
+      data.game.ready[data.game.seat])
+  ) {
     clearSelection();
     hint = "";
   }
@@ -546,7 +685,11 @@ function startCpu(first = 0) {
   kind = "cpu";
   mode = v.mode;
   game = create(mode, first);
-  apply(game, 1, { type: "ready" });
+  formation = cells.map(() => null);
+  apply(game, 1, {
+    type: "ready",
+    formation: mode === "dark" ? randomFormation(1) : undefined,
+  });
   v = view(game, 0);
   clearSelection();
   hint = "";
@@ -615,21 +758,21 @@ function tap(i) {
     render();
     return;
   }
-  if (busy || pause() || v.phase === "end") return;
-  if (v.phase === "setup") {
-    if (v.ready[v.seat] || mode === "flip") return;
-    if (v.board[i]?.s !== v.colors[v.seat]) {
-      hint = "布阵时只能交换两枚己子。";
-      render();
-      return;
-    }
-    if (selected === null) {
-      selected = i;
-      hint = "再点另一枚己子交换位置。";
-    } else if (selected === i) {
+  if (busy || v.phase === "end") return;
+  if (editing()) {
+    if (selected === i) {
       clearSelection();
       hint = "";
-    } else return act({ type: "swap", from: selected, to: i });
+    } else if (trayRank !== null || selected !== null) {
+      return place(trayRank ?? formation[selected], selected, i);
+    } else if (formation[i] !== null) {
+      selected = i;
+      hint = "";
+    } else {
+      hint = "先从待摆区选一枚棋子。";
+    }
+  } else if (pause() || v.phase === "setup") {
+    return;
   } else {
     if (v.turn !== v.seat) {
       hint = "请等待对手行动。";
@@ -662,6 +805,78 @@ function tap(i) {
   }
   render();
 }
+$("tray").onclick = (event) => {
+  const button = event.target.closest("[data-rank]");
+  if (!editing() || busy || !button || button.disabled) return;
+  const rank = Number(button.dataset.rank);
+  const wasSelected = trayRank === rank;
+  clearSelection();
+  trayRank = wasSelected ? null : rank;
+  hint = "";
+  render();
+};
+
+let drag = null;
+const desk = $("board").closest(".desk");
+desk.addEventListener("pointerdown", (event) => {
+  if (!editing() || busy || !event.isPrimary || event.button !== 0) return;
+  const source = event.target.closest("[data-rank], [data-cell]");
+  if (!source || source.disabled) return;
+  const from =
+    source.dataset.cell === undefined ? null : Number(source.dataset.cell);
+  const rank = from === null ? Number(source.dataset.rank) : formation[from];
+  if (rank === null) return;
+  drag = {
+    id: event.pointerId,
+    from,
+    rank,
+    x: event.clientX,
+    y: event.clientY,
+  };
+});
+document.addEventListener("pointermove", (event) => {
+  if (!drag || event.pointerId !== drag.id) return;
+  if (!drag.ghost) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 7) return;
+    desk.setPointerCapture(event.pointerId);
+    drag.ghost = document.createElement("div");
+    drag.ghost.className = "piece drag-piece " + (v.seat ? "blue" : "red");
+    drag.ghost.textContent = ranks[drag.rank];
+    document.body.append(drag.ghost);
+    selected = drag.from;
+    trayRank = drag.from === null ? drag.rank : null;
+    hint = "";
+    render();
+  }
+  drag.ghost.style.left = event.clientX + "px";
+  drag.ghost.style.top = event.clientY + "px";
+});
+function endDrag(event) {
+  if (!drag || event.pointerId !== drag.id) return;
+  const { ghost, from, rank } = drag;
+  drag = null;
+  if (!ghost) return;
+  ghost.remove();
+  if (!editing() || busy || event.type === "pointercancel") {
+    clearSelection();
+    render();
+    return;
+  }
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const cell = target?.closest("[data-cell]");
+  if (cell) place(rank, from, Number(cell.dataset.cell));
+  else if (from !== null && target?.closest("#tray")) {
+    const next = formation.slice();
+    next[from] = null;
+    updateFormation(next);
+  } else {
+    clearSelection();
+    render();
+  }
+}
+document.addEventListener("pointerup", endDrag);
+document.addEventListener("pointercancel", endDrag);
+
 $("board").onclick = (e) => {
   const b = e.target.closest("[data-cell]");
   if (b) tap(Number(b.dataset.cell));
@@ -834,6 +1049,12 @@ document.addEventListener("click", async (e) => {
       a === "reveal" ? !reveal : reveal,
     );
     return;
+  }
+  if (editing()) {
+    if (busy) return;
+    if (a === "shuffle") return updateFormation(randomFormation(v.seat));
+    if (a === "clearFormation") return updateFormation(cells.map(() => null));
+    if (a === "ready") return act({ type: "ready", formation });
   }
   await act({ type: a });
 });
