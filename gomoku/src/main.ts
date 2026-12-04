@@ -10,6 +10,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
  <header class="masthead"><a class="brand" href="./" aria-label="弈室首页"><span class="seal">弈</span><span class="brand-name">弈室<small>YI SHI · GOMOKU</small></span></a><a class="back-link" href="/">返回游戏大厅 ↗</a></header>
  <section class="intro"><div><div class="eyebrow">方寸之间 · 与己之外</div><h1>落子无声，<span>方寸有境。</span></h1><p>一局五子棋，与自我博弈中成长的棋手相逢。</p></div><div class="rule-mark"><span>十五路</span><i></i><span>无禁手</span><i></i><span>五子成胜</span></div></section>
  <fieldset class="mode-switch" aria-label="对局模式"><legend class="sr-only">对局模式（切换后重新开局）</legend><span class="mode-slider" aria-hidden="true"></span><label><input type="radio" name="mode" value="pvp"><span>玩家对战</span></label><label><input type="radio" name="mode" value="ai" checked><span>对战 AI</span></label><label><input type="radio" name="mode" value="watch"><span>观战 AI</span></label></fieldset>
+ <div class="mobile-model" id="mobile-model"></div>
  <section class="game-layout" aria-label="五子棋对战">
   <div class="board-column"><div class="board-top"><div class="side-badge"><span id="human-stone" class="stone-dot black"></span><span id="human-label">你执黑棋</span></div><span id="turn-tag">黑棋先行</span></div>
    <div class="wood-frame"><div class="wood-inner"><canvas id="board" width="990" height="990" tabindex="0" role="img" aria-label="十五路五子棋棋盘。方向键选择落点，Enter 确认。"></canvas></div></div>
@@ -17,19 +18,34 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
    <div class="confirm-row" id="confirm-row" hidden><span id="selected-coordinate"></span><button id="confirm" class="primary">确认落子</button></div>
    <div class="board-caption"><span>黑先白后 · 任意方向连续五子及以上获胜</span><span class="keyboard-tip">方向键选点 · Enter 落子</span></div>
   </div>
-  <aside class="side-panel"><div class="panel-top"><h2>棋局</h2><span class="chapter">一枰清欢</span></div>
+  <aside class="side-panel">
+   <div class="panel-top" id="panel-top">
+    <div class="model-note" id="model-note">
+     <h2 id="version">XMove-Apex</h2>
+     <p class="model-description">我们目前最强的五子棋模型</p>
+     <small id="runtime">模型将在你的设备上思考</small>
+    </div>
+    <h2 id="pvp-heading" hidden>棋局</h2>
+   </div>
    <section class="status-area"><div class="eyebrow" id="status-caption">棋室准备中</div><h3 id="status" role="status" aria-live="polite">正在迎候棋手…</h3><p id="status-detail">初次入室需要下载棋手模型，稍候即可开局。</p><button id="download" class="primary full" hidden>下载 / 加载模型</button><div id="loading-track" class="progress-track"><div id="progress"></div></div><div id="loading-meta" class="progress-meta"><span id="progress-label">准备模型</span><span id="progress-number"></span></div></section>
    <div class="settings"><label for="color">下一局执子</label><div class="select-wrap"><select id="color"><option value="black">黑棋 · 我先手</option><option value="white">白棋 · 棋手先行</option></select></div><label for="strength">思考档位</label><div class="select-wrap"><select id="strength"><option value="128">快棋 · 最多 128 次搜索</option><option value="256" selected>标准 · 最多 256 次搜索</option><option value="512">进阶 · 最多 512 次搜索</option><option value="1024">深思 · 最多 1024 次搜索</option></select></div><p class="setting-note">同一位棋手，更从容的思考。手机上深思可能需要较长时间。</p></div>
    <button id="new" class="primary full">${icon("new")} <span>重新开局</span></button><div class="secondary-actions"><button id="undo">${icon("undo")} 悔棋</button><button id="export">${icon("export")} 导出棋谱</button></div><button id="cancel" class="text-action" hidden>暂停思考</button><button id="resume" class="text-action" hidden>继续思考</button><button id="retry" class="text-action" hidden>重新加载棋手</button>
    <div id="error" role="alert"></div>
    <section class="record-section"><div class="record-title"><span>落子记录</span><span id="move-count">零手</span></div><div id="history" class="move-list"><span class="record-empty">棋盘尚静，落子即成篇。</span></div></section>
-   <div class="model-note"><span class="model-mark">弈</span><div><strong>自弈棋手 <span id="version">XMove-Apex</span></strong><small id="runtime">模型将在你的设备上思考</small></div></div>
   </aside>
  </section>
  <footer><span>弈室 <b>·</b> 不争朝夕，只问此手</span><span>棋谱仅保存在此设备 · 无需登录</span></footer>
 </main>`;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
+const modelNote = $("model-note");
+const mobileModelLayout = matchMedia("(max-width: 680px)");
+function placeModelNote() {
+  $(mobileModelLayout.matches ? "mobile-model" : "panel-top").prepend(modelNote);
+}
+mobileModelLayout.addEventListener("change", placeModelNote);
+placeModelNote();
+
 const canvas = $<HTMLCanvasElement>("board"),
   ctx = canvas.getContext("2d")!;
 const storageKey = "yishi-game-v1",
@@ -257,7 +273,8 @@ function render() {
   $("strength").parentElement!.hidden = mode === "pvp";
   document.querySelector<HTMLLabelElement>('label[for="strength"]')!.hidden = mode === "pvp";
   document.querySelector<HTMLElement>(".setting-note")!.hidden = mode === "pvp";
-  document.querySelector<HTMLElement>(".model-note")!.hidden = mode === "pvp";
+  modelNote.hidden = mode === "pvp";
+  $("pvp-heading").hidden = mode !== "pvp";
   $("retry").hidden = mode === "pvp" || !$("error").textContent || loading;
   $("error").hidden = mode === "pvp";
   $("human-stone").className = `stone-dot ${(mode === "ai" ? human : board.player) === 1 ? "black" : "white"}`;
