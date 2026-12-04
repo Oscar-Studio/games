@@ -1,10 +1,10 @@
 {
-  "label": "R0115",
-  "file": "gomoku.onnx",
-  "sha256": "f0f1eb4408a6b963a8d256ed96ee6571b9beb5ff68e703deffce52aa31f98a1e",
+  "label": "XMove-Apex",
+  "file": "gomoku-xmove-apex-8817c6bbd027.onnx",
+  "sha256": "8817c6bbd0275e7951ad85b7cde4d2eeb5792a05f37cfe222c2a4e2e9ade8446",
   "bytes": 1902708,
-  "source_sha256": "b5903666a75f2e834a16674ff465d92a9cdf8302544ed6bba14023663d011dd9",
-  "source": "candidate-0115.pt",
+  "source_sha256": "edc7080c19e343d3bffaf9562a341031b2b1efe114371aa506f2862821d1072f",
+  "source": "p11-expert-distill/candidate-062.pt",
   "parameters": 457346,
   "precision": "FP32",
   "input": [

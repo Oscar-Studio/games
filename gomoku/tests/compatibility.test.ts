@@ -9,7 +9,7 @@ test('SHA-256 fallback matches standard vectors, boundary lengths and real downl
   const samples = [
     new Uint8Array(), new TextEncoder().encode('abc'),
     ...[55, 56, 63, 64, 65, 1000000].map(n => new Uint8Array(n).fill(97)),
-    new Uint8Array(fs.readFileSync(new URL('../public/models/gomoku.onnx', import.meta.url))),
+    new Uint8Array(fs.readFileSync(new URL('../public/models/' + JSON.parse(fs.readFileSync(new URL('../public/models/manifest.json', import.meta.url), 'utf8')).file, import.meta.url))),
     new Uint8Array(fs.readFileSync(new URL('../public/ort/runtime-f33595b9f7ea-0.bin', import.meta.url))),
   ];
   for (const data of samples) {

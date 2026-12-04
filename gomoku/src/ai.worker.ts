@@ -74,13 +74,13 @@ async function init(forceWasm = false) {
     if (!r.ok) throw Error("无法读取模型信息");
     return r.json();
   });
-  const data = await loadVerifiedBinary({
+  const loadModel = (url: URL) => loadVerifiedBinary({
     kind: "model",
     sha256: manifest.sha256,
     bytes: manifest.bytes,
     onCacheHit: () => scope.postMessage({ type: "loading", stage: "model", source: "cache", bytes: manifest.bytes, total: manifest.bytes }),
     download: async () => {
-      const response = await fetch(binaryBase ? new URL(manifest.file, binaryBase) : new URL(`models/${manifest.file}`, base));
+      const response = await fetch(url);
       if (!response.ok) throw Error("模型下载失败，请检查网络");
       const reader = response.body!.getReader(), chunks: Uint8Array[] = [];
       let bytes = 0;
@@ -100,6 +100,10 @@ async function init(forceWasm = false) {
       return data;
     },
   });
+  const localModel = new URL(`models/${manifest.file}`, base);
+  const data = binaryBase
+    ? await loadModel(new URL(manifest.file, binaryBase)).catch(() => loadModel(localModel))
+    : await loadModel(localModel);
   initPhase = "backend";
   session = await ort.InferenceSession.create(data, cpuOnly ? {
     executionProviders: ["wasm"],

@@ -24,9 +24,7 @@ npm run build
 
 ## 云存储下载
 
-GPU 引擎的两个 `runtime-f33595b9f7ea-*.bin` 分片、CPU 引擎 `runtime-cpu-be0e12994906.bin` 与 `gomoku.onnx` 从 `https://gomoku-models-1387864538.cos.ap-guangzhou.myqcloud.com/` 根目录读取。COS 需允许游戏站 Origin 的跨域 GET。JS 模块、校验清单和许可证仍由游戏站提供，下载后继续验证 SHA-256。
-
-`public/` 中保留四个二进制参考文件供本地测试使用，构建时不复制到 `dist/五子棋/`，部署不再上传它们。本地开发模式继续读取本地二进制，无需为 localhost 额外配置 COS 跨域规则。
+XMove-Apex 使用 P11 晋级检查点 `candidate-062.pt`，标准档每手最多搜索 256 次。生产环境从 COS 桶 `gomoku-models-1387864538`（广州）根目录读取三份既有运行时二进制，以及模型 `gomoku-xmove-apex-8817c6bbd027.onnx`。模型下载或校验失败时会自动使用游戏站同版本副本。COS 需允许游戏站 Origin 跨域 GET。清单、脚本和许可证由游戏站提供。本地开发读取本地文件。
 
 ## 本地二进制缓存
 

@@ -23,7 +23,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
    <button id="new" class="primary full">${icon("new")} <span>重新开局</span></button><div class="secondary-actions"><button id="undo">${icon("undo")} 悔棋</button><button id="export">${icon("export")} 导出棋谱</button></div><button id="cancel" class="text-action" hidden>暂停思考</button><button id="resume" class="text-action" hidden>继续思考</button><button id="retry" class="text-action" hidden>重新加载棋手</button>
    <div id="error" role="alert"></div>
    <section class="record-section"><div class="record-title"><span>落子记录</span><span id="move-count">零手</span></div><div id="history" class="move-list"><span class="record-empty">棋盘尚静，落子即成篇。</span></div></section>
-   <div class="model-note"><span class="model-mark">弈</span><div><strong>自弈棋手 <span id="version">—</span></strong><small id="runtime">模型将在你的设备上思考</small></div></div>
+   <div class="model-note"><span class="model-mark">弈</span><div><strong>自弈棋手 <span id="version">XMove-Apex</span></strong><small id="runtime">模型将在你的设备上思考</small></div></div>
   </aside>
  </section>
  <footer><span>弈室 <b>·</b> 不争朝夕，只问此手</span><span>棋谱仅保存在此设备 · 无需登录</span></footer>
