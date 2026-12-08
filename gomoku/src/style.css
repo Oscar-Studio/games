@@ -56,3 +56,21 @@
     margin-top: 4px;
   }
 }
+.position-score {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  margin-bottom: 11px;
+  border: 1px solid var(--line);
+  background: #f8f5eb;
+  color: #706b5d;
+  font-size: 11px;
+}
+
+.position-score output {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

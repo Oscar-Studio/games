@@ -16,6 +16,7 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
    <div class="wood-frame"><div class="wood-inner"><canvas id="board" width="990" height="990" tabindex="0" role="img" aria-label="十五路五子棋棋盘。方向键选择落点，Enter 确认。"></canvas></div></div>
    <div class="board-bottom"><span id="board-note">静候第一手</span><label class="number-toggle"><input id="numbers" type="checkbox">显示手数</label></div>
    <div class="confirm-row" id="confirm-row" hidden><span id="selected-coordinate"></span><button id="confirm" class="primary">确认落子</button></div>
+   <div class="position-score" id="position-score" hidden><span>局面评分 · 黑方视角</span><output id="score-value" aria-live="off"></output></div>
    <div class="board-caption"><span>黑先白后 · 任意方向连续五子及以上获胜</span><span class="keyboard-tip">方向键选点 · Enter 落子</span></div>
   </div>
   <aside class="side-panel">
@@ -66,6 +67,7 @@ let board = new Board(),
   paused = false;
 let gameId = 1,
   requestId = 0,
+  positionValue: number | null = null,
   selection: number | null = null,
   hover: number | null = null,
   lastMs = 0,
@@ -262,12 +264,13 @@ function render() {
   const modeIndex = ["pvp", "ai", "watch"].indexOf(mode);
   document.querySelector<HTMLElement>(".mode-switch")!.style.setProperty("--mode-index", String(modeIndex));
   document.querySelectorAll<HTMLInputElement>('input[name="mode"]').forEach(input => input.checked = input.value === mode);
-  $("download").hidden = mode === "pvp" || ready || loading || !aiSupported;
+  $("download").hidden = ready || loading || !aiSupported;
   $("download").textContent = cachePreview === "complete" ? "从本地加载"
     : cachePreview === "partial" ? "下载缺失文件"
     : cachePreview === "none" ? "下载模型" : "加载模型";
-  $("loading-track").hidden = mode === "pvp" || (!ready && !loading);
-  $("loading-meta").hidden = mode === "pvp" || (!ready && !loading);
+  if (mode === "pvp") $("download").textContent += " · 开启局面评分";
+  $("loading-track").hidden = !loading && (mode === "pvp" || !ready);
+  $("loading-meta").hidden = $("loading-track").hidden;
   $("color").parentElement!.hidden = mode !== "ai";
   document.querySelector<HTMLLabelElement>('label[for="color"]')!.hidden = mode !== "ai";
   $("strength").parentElement!.hidden = mode === "pvp";
@@ -275,8 +278,7 @@ function render() {
   document.querySelector<HTMLElement>(".setting-note")!.hidden = mode === "pvp";
   modelNote.hidden = mode === "pvp";
   $("pvp-heading").hidden = mode !== "pvp";
-  $("retry").hidden = mode === "pvp" || !$("error").textContent || loading;
-  $("error").hidden = mode === "pvp";
+  $("retry").hidden = !$("error").textContent || loading;
   $("human-stone").className = `stone-dot ${(mode === "ai" ? human : board.player) === 1 ? "black" : "white"}`;
   $("turn-tag").textContent = board.done
     ? "本局已终"
@@ -287,6 +289,15 @@ function render() {
     ? `上一手 ${coordinate(board.history.at(-1)!)}${lastMs ? ` · 思考 ${(lastMs / 1000).toFixed(1)} 秒` : ""}`
     : "静候第一手";
   $("move-count").textContent = `${board.history.length} 手`;
+  $("position-score").hidden = !ready;
+  const score = positionValue === null ? null : Math.round(positionValue * 100) / 100;
+  const scoreText = board.done
+    ? board.winner === 0 ? "和棋" : `${board.winner === 1 ? "黑" : "白"}棋胜`
+    : score === null
+      ? $("error").textContent ? "评分暂不可用" : "评估中…"
+      : score === 0 ? "均势 · 0.00"
+        : `${score > 0 ? "黑方占优 · +" : "白方占优 · "}${score.toFixed(2)}`;
+  if ($("score-value").textContent !== scoreText) $("score-value").textContent = scoreText;
   if (playable) {
     $("status-caption").textContent = board.done
       ? "此局落定"
@@ -319,14 +330,16 @@ function render() {
           : touchMode
             ? "轻点交叉点预览，再确认落子。"
             : mode === "pvp" ? "双方轮流点击交叉点落子。" : "点击交叉点落子，与棋手手谈一局。";
-    $("progress-label").textContent = thinking
-      ? "推演进度"
-      : board.done
-        ? "对局结束"
-        : "棋手已就绪";
-    $("progress-number").textContent = thinking
-      ? `${completed} / ${simulations}`
-      : "";
+    if (!loading) {
+      $("progress-label").textContent = thinking
+        ? "推演进度"
+        : board.done
+          ? "对局结束"
+          : "棋手已就绪";
+      $("progress-number").textContent = thinking
+        ? `${completed} / ${simulations}`
+        : "";
+    }
   } else if (!aiSupported) {
     $("status-caption").textContent = "设备兼容性";
     $("status").textContent = "当前设备暂不支持 AI。";
@@ -375,6 +388,7 @@ function render() {
 function invalidate() {
   gameId++;
   requestId++;
+  positionValue = null;
   worker?.postMessage({ type: "cancel" });
   busy = false;
   paused = false;
@@ -383,22 +397,16 @@ function invalidate() {
   hover = null;
   lastMs = 0;
 }
-function maybeThink() {
-  if (
-    !ready ||
-    workerBusy ||
-    busy ||
-    paused ||
-    board.done ||
-    !isAiTurn()
-  )
-    return;
-  busy = true;
+function analyzePosition() {
+  if (!ready || workerBusy || board.done || $("error").textContent) return;
+  const searching = !paused && isAiTurn();
+  if (!searching && positionValue !== null) return;
+  busy = searching;
   workerBusy = true;
   completed = 0;
   requestId++;
   worker?.postMessage({
-    type: "search",
+    type: searching ? "search" : "evaluate",
     moves: board.history,
     simulations,
     gameId,
@@ -409,6 +417,8 @@ function maybeThink() {
 function play(a: number) {
   if (!canPlay() || board.cells[a]) return;
   board.play(a);
+  requestId++;
+  positionValue = null;
   selection = null;
   hover = null;
   paused = false;
@@ -416,7 +426,7 @@ function play(a: number) {
   lastMs = 0;
   persist();
   render();
-  maybeThink();
+  analyzePosition();
 }
 const cpuFallbackKey = "yishi-cpu-fallback-ort-1.24.3";
 function forceCpuForSession() {
@@ -508,12 +518,12 @@ function startWorker(forceCpu = false) {
         provider === "webgpu" ? "GPU 加速 · 本地思考" : "CPU 模式 · 本地思考";
       persist();
       render();
-      maybeThink();
+      analyzePosition();
       return;
     }
     if (d.type === "idle") {
       workerBusy = false;
-      maybeThink();
+      analyzePosition();
       return;
     }
     if (
@@ -521,6 +531,11 @@ function startWorker(forceCpu = false) {
       (d.gameId !== gameId || d.requestId !== requestId)
     )
       return;
+    if (d.type === "evaluation") {
+      positionValue = d.value;
+      render();
+      return;
+    }
     if (d.type === "progress") {
       completed = d.completed;
       render();
@@ -530,7 +545,10 @@ function startWorker(forceCpu = false) {
       busy = false;
       completed = simulations;
       lastMs = d.elapsed;
-      if (isAiTurn()) board.play(d.action);
+      if (isAiTurn()) {
+        board.play(d.action);
+        positionValue = null;
+      }
       persist();
       render();
       return;
@@ -542,7 +560,7 @@ function startWorker(forceCpu = false) {
       busy = false;
       paused = true;
       $("error").textContent = ready
-        ? "棋手暂时无法完成思考。可继续重试或悔棋。"
+        ? mode === "pvp" ? "暂时无法评分，可重新加载棋手。" : "棋手暂时无法完成思考。可继续重试或悔棋。"
         : /out of memory|memory access out of bounds/i.test(d.message)
           ? "棋手加载时内存不足。请关闭其他标签页后重试；若仍失败，请改用玩家对战或其他设备。"
           : `棋手加载失败：${d.message}`;
@@ -646,7 +664,7 @@ $("new").onclick = () => {
   $("error").textContent = "";
   persist();
   render();
-  maybeThink();
+  analyzePosition();
 };
 $("undo").onclick = () => {
   if (!board.history.length) return;
@@ -656,7 +674,7 @@ $("undo").onclick = () => {
   $("error").textContent = "";
   persist();
   render();
-  maybeThink();
+  analyzePosition();
 };
 $("cancel").onclick = () => {
   requestId++;
@@ -669,7 +687,7 @@ $("resume").onclick = () => {
   paused = false;
   $("error").textContent = "";
   render();
-  maybeThink();
+  analyzePosition();
 };
 $("retry").onclick = () => {
   invalidate();
@@ -729,7 +747,7 @@ document.querySelectorAll<HTMLInputElement>('input[name="mode"]').forEach(input 
     $("error").textContent = "";
     persist();
     render();
-    maybeThink();
+    analyzePosition();
   };
 });
 render();

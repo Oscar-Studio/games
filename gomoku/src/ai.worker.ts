@@ -188,17 +188,27 @@ scope.onmessage = async (event) => {
     }
     return;
   }
-  if (data.type !== "search" || running) return;
+  if (running || (data.type !== "search" && data.type !== "evaluate")) return;
   running = true;
   const current = ++generation,
     start = performance.now();
   try {
     const board = Board.fromMoves(data.moves);
     if (board.done) throw Error("本局已经结束");
+    const rootPrediction = await predict(board.cells, board.player);
+    if (current !== generation) return;
+    scope.postMessage({
+      type: "evaluation",
+      gameId: data.gameId,
+      requestId: data.requestId,
+      value: rootPrediction.value * board.player,
+    });
+    if (data.type === "evaluate") return;
     const result = await search(
       board.cells,
       board.player,
-      predict,
+      (position, side) =>
+        position === board.cells ? Promise.resolve(rootPrediction) : predict(position, side),
       data.simulations,
       {
         cancelled: () => current !== generation,
