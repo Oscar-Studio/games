@@ -16,7 +16,11 @@ import {
   ranks,
   coord,
 } from "./engine.js?v=formation";
+import { animateMove, traceMove, trail, xy } from "./motion.js?v=motion";
 const $ = (id) => document.getElementById(id);
+const pageTitle = document.title;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const moving = () => $("board").querySelector(".motion");
 const modeName = { dark: "布阵暗棋", flip: "翻棋" };
 const colors = ["红方", "蓝方"];
 const phrases = ["你好，请多指教", "好棋！", "稍等一下", "谢谢，承让了"];
@@ -43,6 +47,7 @@ let busy = false,
   reviewRequest = 0,
   unreachable = false,
   lastBoard = "",
+  paintedPly = 0,
   tutorial = true;
 let formation = cells.map(() => null);
 let trayRank = null;
@@ -177,10 +182,6 @@ const labelSeat = (n) =>
   (n === v.seat ? "你" : kind === "room" ? "等待入座" : "电脑");
 const pause = () =>
   kind === "room" && (unreachable || room.players.some((p) => p?.offline));
-const xy = (i, rotate) => {
-  const n = rotate ? 59 - i : i;
-  return [10 + (n % 5) * 20, 4 + Math.floor(n / 5) * 8.1 + (n >= 30 ? 1.5 : 0)];
-};
 const svgLine = (x, y, u, w, attrs) =>
   '<line x1="' +
   x +
@@ -201,12 +202,15 @@ function paintBoard() {
   const moves =
     selected !== null && v.phase === "play" ? options(v, selected) : new Map();
   const last = v.logs[(review ?? v.logs.length) - 1];
+  const fresh = review === null && v.logs.length === paintedPly + 1;
+  paintedPly = v.logs.length;
   const signature = JSON.stringify([
     board,
     rotate,
     selected,
     route,
     last,
+    v.seat,
     v.phase,
     editing(),
     trayRank,
@@ -214,6 +218,23 @@ function paintBoard() {
   if (signature === lastBoard) return;
   lastBoard = signature;
   const focus = document.activeElement?.dataset.cell;
+  const path = route.length ? route : traceMove(v, board, last);
+  const points = path.map((i) => xy(i, rotate));
+  const tone = route.length
+    ? "preview"
+    : last?.seat === v.seat
+      ? "own"
+      : "rival";
+  const pieceAt = (i) =>
+    $("board").querySelector('[data-cell="' + i + '"] > .piece');
+  const animate =
+    fresh &&
+    !document.hidden &&
+    !reducedMotion.matches &&
+    Element.prototype.animate &&
+    Element.prototype.getAnimations;
+  const mover = animate && last.from !== undefined && pieceAt(last.from);
+  const target = animate && pieceAt(last.to);
   let lines = "";
   for (const { a, b, rail } of edges) {
     const [x, y] = xy(a, rotate),
@@ -238,11 +259,6 @@ function paintBoard() {
         'stroke="#eadabd" stroke-width=".38" stroke-dasharray="1.3 .48"',
       );
   }
-  if (route.length)
-    lines +=
-      '<polyline points="' +
-      route.map((i) => xy(i, rotate).join(",")).join(" ") +
-      '" fill="none" stroke="#438579" stroke-width="1.1"/>';
   // Keep the edge labels visible beside pieces, matching the move list.
   for (let n = 0; n < 12; n++) {
     const i = n * 5,
@@ -267,6 +283,7 @@ function paintBoard() {
     '<svg aria-hidden="true" class="tracks" viewBox="0 0 100 100" preserveAspectRatio="none">' +
     lines +
     "</svg>";
+  if (points.length) html += trail(points, tone);
   for (const i of cells) {
     const [x, y] = xy(i, rotate),
       p = board[i],
@@ -301,8 +318,8 @@ function paintBoard() {
         ? " placement "
         : "") +
       (moves.has(i) ? (p ? "legal attack " : "legal ") : "") +
-      (last && (i === last.from || i === last.to) ? "last " : "") +
-      (i === last?.to ? "recent" : "") +
+      (!route.length && i === last?.from ? "origin " + tone : "") +
+      (!route.length && i === last?.to ? "recent " + tone : "") +
       '" style="' +
       style +
       '" data-cell="' +
@@ -314,11 +331,23 @@ function paintBoard() {
       " " +
       (colors[p?.s] || "") +
       name +
+      (i === last?.from ? "，上手起点" : i === last?.to ? "，上手落点" : "") +
       '">' +
       content +
       "</button>";
   }
   $("board").innerHTML = html;
+  if (mover || (target && last.from === undefined)) {
+    const won = board[last.to]?.s === v.colors[last.seat];
+    animateMove(
+      $("board").querySelector(".recent"),
+      mover,
+      target,
+      points,
+      won,
+      paintTurn,
+    );
+  }
   if (focus !== undefined)
     $("board")
       .querySelector('[data-cell="' + focus + '"]')
@@ -330,7 +359,9 @@ function status(seat) {
   if (room?.players[seat]?.offline) return "已离线";
   if (v.phase === "end") return "已结算";
   if (v.phase === "setup") return v.ready[seat] ? "已准备" : "准备中";
-  return seat === v.turn ? "● 行棋中" : "等待回合";
+  if (pause()) return "已暂停";
+  const active = moving() ? v.logs.at(-1).seat : v.turn;
+  return seat === active ? "● 行棋中" : "等待回合";
 }
 function instruction() {
   if (hint) return hint;
@@ -352,6 +383,7 @@ function instruction() {
       : v.mode === "dark"
         ? "拖动或点选棋子完成布阵。"
         : "双方准备后，由先手翻第一枚棋子确定阵营。";
+  if (moving()) return "";
   if (v.turn !== v.seat)
     return kind === "cpu" ? "电脑正在思考…" : "等待对方行动。";
   return v.colors[v.seat] === null
@@ -362,13 +394,9 @@ function instruction() {
         ? "翻一枚暗子，或选择己方明子行棋。"
         : "轮到你了，点选己方棋子查看路线。";
 }
-function logText(l) {
-  return (
-    (l.from === undefined ? coord(l.to) : coord(l.from) + " → " + coord(l.to)) +
-    "　" +
-    l.note
-  );
-}
+const endpoints = (l) =>
+  l.from === undefined ? coord(l.to) : coord(l.from) + " → " + coord(l.to);
+const logText = (l) => endpoints(l) + "　" + l.note;
 function controls() {
   if (kind === "lobby")
     return (
@@ -520,9 +548,33 @@ function controls() {
   }
   return h + btn("leave", "返回选局", "link");
 }
-function render() {
-  paintBoard();
-  paintTray();
+function turnLabel(paused, inMotion, mine, actor) {
+  if (v.phase === "end") return review === null ? "对局结束" : "复盘中";
+  if (paused) return "对局暂停";
+  if (inMotion) return actor + "行棋中";
+  if (mine) return "轮到你了";
+  return kind === "cpu" ? "电脑思考中" : "对方回合";
+}
+function paintTurn() {
+  const playing = v.phase === "play";
+  const paused = pause();
+  const inMotion = moving();
+  const mine = playing && !paused && !inMotion && v.turn === v.seat;
+  const last = v.logs[(review ?? v.logs.length) - 1];
+  const actor = last?.seat === v.seat ? "我方" : "对方";
+  const bar = $("turnBar");
+  const starting = bar.hidden && playing;
+  bar.hidden = !playing && v.phase !== "end";
+  if (starting && desk.getBoundingClientRect().top < 0)
+    desk.scrollIntoView({ block: "start" });
+  bar.parentElement.classList.toggle("my-turn", mine);
+  document.title = (mine ? "【轮到你了】" : "") + pageTitle;
+  const turn = bar.hidden ? "" : turnLabel(paused, inMotion, mine, actor);
+  if ($("turn").textContent !== turn) $("turn").textContent = turn;
+  if (inMotion) $("lastMove").textContent = endpoints(last);
+  else if (last)
+    $("lastMove").textContent = actor + " " + logText(last).split(" · ")[0];
+  else $("lastMove").textContent = mode === "flip" ? "首翻定阵营" : "开局阵型";
   for (const [prefix, n] of [
     ["lower", v.seat],
     ["upper", 1 - v.seat],
@@ -534,15 +586,29 @@ function render() {
     $(prefix + "State").textContent = status(n);
     $(prefix + "Seal").className = "seal " + (color === 0 ? "red" : "");
   }
+  const notice =
+    (playing && last && !hint && !paused && !inMotion
+      ? logText(last) + "。"
+      : "") + instruction();
+  if ($("notice").textContent !== notice) $("notice").textContent = notice;
+  if (!inMotion) computer();
+}
+function render() {
+  paintBoard();
+  paintTray();
+  paintTurn();
   $("controls").innerHTML = controls();
-  $("notice").textContent = instruction();
   $("count").textContent = v.logs.length + " 手";
   $("logs").innerHTML = v.logs
     .map((l) => "<li>" + logText(l) + "</li>")
     .join("");
-  if (v.logs.length && !hint && v.phase === "play")
-    $("notice").textContent = logText(v.logs.at(-1)) + "。" + instruction();
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && moving()) {
+    moving().remove();
+    paintTurn();
+  }
+});
 function modal(title, body) {
   $("dialogContent").innerHTML = "<h2>" + title + "</h2>" + body;
   if (!$("modal").open) $("modal").showModal();
@@ -565,6 +631,7 @@ function clearSelection() {
 function setRoom(data) {
   if (room && room.code === data.code && room.version > data.version) return;
   if (!room || room.round !== data.round) {
+    paintedPly = data.game.logs.length;
     formation = restoreFormation(data);
     reviewRequest++;
     review = null;
@@ -682,6 +749,7 @@ function lobby() {
   render();
 }
 function startCpu(first = 0) {
+  thinking = false;
   kind = "cpu";
   mode = v.mode;
   game = create(mode, first);
@@ -741,7 +809,6 @@ async function act(action) {
       apply(game, 0, action);
       if (action.type === "offer") apply(game, 1, { type: "accept" });
       v = view(game, 0);
-      computer();
     }
     hint = "";
     clearSelection();
@@ -758,7 +825,7 @@ function tap(i) {
     render();
     return;
   }
-  if (busy || v.phase === "end") return;
+  if (busy || moving() || v.phase === "end") return;
   if (editing()) {
     if (selected === i) {
       clearSelection();

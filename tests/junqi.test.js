@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../legacy-tools/军棋/engine.js";
+import { traceMove, xy } from "../legacy-tools/军棋/motion.js";
 const piece = (s, k, open = true) => ({ s, k, open });
 function fixture(mode, entries) {
   const g = E.create(mode);
@@ -51,6 +52,27 @@ test("rail turning, blockage, occupied camps and headquarters", () => {
   assert.ok(!E.options(E.view(g, 0), 5).has(11));
   assert.equal(E.options(E.view(g, 0), 56).size, 0);
 });
+test("both seats can retrace a masked rail move after every combat outcome", () => {
+  for (const defender of [null, 1, 3, 8]) {
+    const g = fixture("dark", [
+      [10, 0, 3, false],
+      [15, 1, 5, false],
+      [52, 0, 4, false],
+    ]);
+    if (defender !== null) g.board[54] = piece(1, defender, false);
+    const expected = E.options(E.view(g, 0), 10).get(54);
+    assert.deepEqual(expected.slice(0, 3), [10, 5, 6]);
+    E.apply(g, 0, { type: "move", from: 10, to: 54 });
+    for (const seat of [0, 1]) {
+      const v = E.view(g, seat);
+      const before = structuredClone(v.board);
+      const path = traceMove(v, v.board, v.logs.at(-1));
+      assert.deepEqual(path, expected);
+      assert.deepEqual(v.board, before);
+      assert.deepEqual(xy(path.at(-1), seat === 1), xy(seat ? 5 : 54, false));
+    }
+  }
+});
 test("commander reveals flag; replay preserves original private view", () => {
   const g = fixture("dark", [
     [5, 0, 2, false],
@@ -73,6 +95,8 @@ test("flip assigns first colour, enables flipping with no moves, requires cleara
   const i = g.board.findIndex(Boolean);
   E.apply(g, 1, { type: "flip", to: i });
   assert.equal(g.colors[1], g.board[i].s);
+  const v = E.view(g, 0);
+  assert.deepEqual(traceMove(v, v.board, v.logs.at(-1)), []);
   assert.equal(g.phase, "play");
   const f = fixture("flip", [
     [5, 0, 3],
