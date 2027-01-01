@@ -1,4 +1,4 @@
-const MUSIC_URL = 'https://backgrounds.oscarstudio.cn/backgrounds/game-audio/2048/first_light_particles.m4a';
+const MUSIC_URL = 'https://static.oscarstudio.cn/games/game-audio/2048/first_light_particles.m4a';
 const MUSIC_CACHE = '2048-music-v1';
 const NOTES = {
     move: [[330, 0, .055, .08]],

@@ -22,7 +22,7 @@ const base = new URL("../", scope.location.href);
 // Only the large binary downloads live on COS; scripts and trusted manifests stay local.
 const binaryBase = import.meta.env.DEV
   ? null
-  : new URL("https://gomoku-models-1387864538.cos.ap-guangzhou.myqcloud.com/");
+  : new URL("https://static.oscarstudio.cn/games/gomoku/models/");
 
 async function init(forceWasm = false) {
   if (!supportsSimd())

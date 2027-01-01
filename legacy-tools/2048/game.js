@@ -1,5 +1,5 @@
 import { slide, isGameOver } from './engine.js';
-import { setupAudio } from './audio.js?v=20261108-cache';
+import { setupAudio } from './audio.js?v=20270101-assets';
 
 const $ = id => document.getElementById(id);
 const hues = [155, 202, 259, 319, 352, 25, 43, 178, 224, 280, 47];
